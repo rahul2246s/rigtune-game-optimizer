@@ -41,6 +41,7 @@ STEAM_APPID_MAP = {
     "2358720": "blackmyth",
     "1593500": "godofwar",
     "1817070": "spiderman",
+    "1817190": "spiderman_mm",
     "2215430": "ghostoftsushima",
     "1888930": "tlou1",
     "1151640": "horizonzd",
@@ -72,6 +73,7 @@ EPIC_NAME_KEYWORDS = {
     "rocket league": "rocketleague",
     "genshin impact": "genshin",
     "god of war": "godofwar",
+    "miles morales": "spiderman_mm",
     "spider-man": "spiderman",
 }
 
