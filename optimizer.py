@@ -317,7 +317,7 @@ def backup_config_file(game_key, config_path):
     if not p.exists():
         return None
     bdir = get_backup_dir(game_key)
-    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
     backup_path = bdir / f"{ts}__{p.name}"
     shutil.copy2(p, backup_path)
 
@@ -355,6 +355,39 @@ def restore_latest_backup(game_key):
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
     return True, f"Restored backup from {meta['timestamp']} to:\n{dst}"
+
+
+def list_backups(game_key):
+    """Returns all saved backups for game_key, newest first."""
+    bdir = get_backup_dir(game_key)
+    meta = get_latest_backup(game_key)
+    original_path = meta.get("original_path", "") if meta else ""
+    items = []
+    for p in sorted(bdir.glob("*__*"), reverse=True):
+        if p.is_file():
+            ts, _, orig_name = p.name.partition("__")
+            items.append({
+                "timestamp": ts,
+                "filename": orig_name or p.name,
+                "backup_path": str(p),
+                "original_path": original_path,
+                "size_kb": round(p.stat().st_size / 1024, 1),
+            })
+    return items
+
+
+def restore_backup_by_path(game_key, backup_path):
+    """Restores a specific historical backup file to the game's original config path."""
+    meta = get_latest_backup(game_key)
+    if not meta or not meta.get("original_path"):
+        return False, "Original config path metadata is missing for this game."
+    src = Path(backup_path)
+    dst = Path(meta["original_path"])
+    if not src.exists():
+        return False, f"Backup file not found: {src}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return True, f"Restored {src.name} to:\n{dst}"
 
 
 # ---------- Config Writers ----------
