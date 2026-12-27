@@ -6,16 +6,16 @@
   - Installed game scanner (Steam, Epic Games, Riot/Valorant) + custom `.exe` linking
   - Safe auto-apply config files (`.ini`, `.xml`, `.json`, `.cfg`) with timestamped backups & one-click Undo/Restore
   - One-click **Launch & Boost** session (activates High Performance power plan, warns/closes selected RAM hogs, launches game, restores original power plan on exit)
-- [~] **Phase 2: Smarter Hardware & Thermal Intelligence (Current)**
+- [x] **Phase 2: Smarter Hardware & Thermal Intelligence**
   - Live NVIDIA GPU temperature, utilization, VRAM, clocks, power draw + system RAM monitor (`telemetry.py`)
   - Detailed CPU vs GPU vs VRAM vs RAM bottleneck breakdown bars + "Lower first" tip
   - GPU-generation-aware upscaling advice (DLSS 2 vs DLSS 3 Frame Gen) & driver/control panel tweaks
   - Custom FPS benchmark calibration (saved persistently in `%APPDATA%\RigTune\config.json`)
-- [ ] **Phase 3: Better App UX & Dynamic Data**
-  - External `data/games.json` database with optional GitHub sync
-  - Persistent `%APPDATA%\RigTune\config.json` (favorites, recent games, saved rig)
-  - Modern UI upgrade (`customtkinter` or WebView shell)
-  - Direct GitHub Releases publishing + custom `.ico` app icon
+- [x] **Phase 3: Better App UX & Dynamic Data**
+  - External `data/games.json` database + one-click **Sync DB** from GitHub (no `.exe` rebuild needed)
+  - Persistent `%APPDATA%\RigTune\config.json` (favorites with `★`, saved rig, last game/mode/resolution)
+  - Custom multi-size `assets/rigtune.ico` app icon bundled into `RigTune.exe`
+  - Automatic **GitHub Releases** publishing on `v*` tags
 - [ ] **Phase 4: Safety & Community Sharing**
   - Add custom games via UI
   - One-click rollback history viewer
