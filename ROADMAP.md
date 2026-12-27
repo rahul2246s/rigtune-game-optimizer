@@ -1,0 +1,21 @@
+# RigTune Development Roadmap
+
+- [x] **Phase 0: Core App & Cloud EXE Build**
+  - Auto-detect PC/laptop specs, 38 games + search bar, PC/laptop model presets, CPU/GPU/RAM dropdowns, pre-launch checklist, RAM viewer, PowerShell export, and GitHub Actions Windows `.exe` build.
+- [~] **Phase 1: Automatic Optimization (Current)**
+  - Installed game scanner (Steam, Epic Games, Riot/Valorant) + custom `.exe` linking
+  - Safe auto-apply config files (`.ini`, `.xml`, `.json`, `.cfg`) with timestamped backups & one-click Undo/Restore
+  - One-click **Launch & Boost** session (activates High Performance power plan, warns/closes selected RAM hogs, launches game, restores original power plan on exit)
+- [ ] **Phase 2: Smarter Hardware & Thermal Intelligence**
+  - Live CPU/GPU temperature, VRAM, and clock readout (`nvidia-smi` / `psutil`)
+  - Detailed CPU vs GPU vs VRAM vs RAM bottleneck breakdown
+  - GPU-generation-aware upscaling advice (DLSS 2 vs DLSS 3 Frame Gen, Reflex, driver tweaks)
+  - Custom FPS benchmark calibration
+- [ ] **Phase 3: Better App UX & Dynamic Data**
+  - External `data/games.json` database with optional GitHub sync
+  - Persistent `%APPDATA%\RigTune\config.json` (favorites, recent games, saved rig)
+  - Modern UI upgrade (`customtkinter` or WebView shell)
+  - Direct GitHub Releases publishing + custom `.ico` app icon
+- [ ] **Phase 4: Safety & Community Sharing**
+  - Add custom games via UI
+  - One-click rollback history viewer
