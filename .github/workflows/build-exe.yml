@@ -3,7 +3,11 @@ name: Build Windows EXE
 on:
   push:
     branches: [ main, master ]
+    tags: [ "v*" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-windows-exe:
@@ -21,7 +25,15 @@ jobs:
         run: python -m pip install --upgrade pip pyinstaller
 
       - name: Build RigTune.exe
-        run: python -m PyInstaller --onefile --windowed --clean --name RigTune --hidden-import game_booster --hidden-import optimizer --hidden-import telemetry rigtune_app.py
+        run: >
+          python -m PyInstaller --onefile --windowed --clean --name RigTune
+          --icon "assets/rigtune.ico"
+          --add-data "data/games.json;data"
+          --add-data "assets/rigtune.ico;assets"
+          --hidden-import game_booster
+          --hidden-import optimizer
+          --hidden-import telemetry
+          rigtune_app.py
 
       - name: Upload RigTune.exe Artifact
         uses: actions/upload-artifact@v4
@@ -29,3 +41,10 @@ jobs:
           name: RigTune-Windows-EXE
           path: dist/RigTune.exe
           if-no-files-found: error
+
+      - name: Publish GitHub Release (on v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/RigTune.exe
+          generate_release_notes: true
