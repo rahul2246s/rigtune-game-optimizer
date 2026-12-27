@@ -30,6 +30,7 @@ from optimizer import (
     scan_all_installed_games,
     set_power_plan_guid,
 )
+from telemetry import get_telemetry_snapshot
 
 # PC & Laptop model presets for quick one-click configuration
 MODEL_PRESETS = [
@@ -180,8 +181,12 @@ class RigTuneApp(tk.Tk):
 
         self.specs = dict(self.detected_specs)
         self.installed_games = scan_all_installed_games()
+        self.user_cfg = load_user_config()
+        self.calibration_factor = float(self.user_cfg.get("fps_calibration", 1.0))
         self.prev_power_guid = None
         self.boost_active = False
+        self.telemetry_running = False
+        self.telemetry_job = None
 
         self.game_var = tk.StringVar(value="cyberpunk")
         self.search_var = tk.StringVar(value="")
@@ -189,6 +194,7 @@ class RigTuneApp(tk.Tk):
         self.mode_var = tk.StringVar(value="balanced")
         self.res_var = tk.StringVar(value="1080p")
         self.ac_var = tk.BooleanVar(value=bool(self.specs.get("on_ac", True)))
+        self.cal_fps_var = tk.StringVar(value="")
 
         self.model_preset_var = tk.StringVar(value="Auto-detected (This PC)")
         self.cpu_override_var = tk.StringVar(value="Auto-detected")
@@ -273,16 +279,19 @@ class RigTuneApp(tk.Tk):
 
         self.tab_opt = tk.Frame(nb, bg=BG)
         self.tab_specs = tk.Frame(nb, bg=BG)
+        self.tab_tel = tk.Frame(nb, bg=BG)
         self.tab_check = tk.Frame(nb, bg=BG)
         self.tab_procs = tk.Frame(nb, bg=BG)
 
         nb.add(self.tab_opt, text="Graphics Optimizer")
         nb.add(self.tab_specs, text="My PC Specs & Laptops")
+        nb.add(self.tab_tel, text="Live Telemetry")
         nb.add(self.tab_check, text="Pre-Launch Check")
         nb.add(self.tab_procs, text="RAM & Boost Session")
 
         self._build_optimizer_tab()
         self._build_specs_tab()
+        self._build_telemetry_tab()
         self._build_checklist_tab()
         self._build_procs_tab()
 
@@ -391,6 +400,41 @@ class RigTuneApp(tk.Tk):
         self.auto_status_lbl = tk.Label(auto_card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w")
         self.auto_status_lbl.pack(fill="x", padx=12, pady=(0, 7))
 
+        # Phase 2: Bottleneck Breakdown + FPS Calibration Strip
+        intel_card = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        intel_card.pack(fill="x", pady=(0, 8))
+        ic_row = tk.Frame(intel_card, bg=CARD)
+        ic_row.pack(fill="x", padx=12, pady=(7, 4))
+
+        self.bot_bars = {}
+        for idx, (bkey, blabel) in enumerate([("gpu", "GPU"), ("cpu", "CPU"), ("vram", "VRAM"), ("ram", "RAM")]):
+            cell = tk.Frame(ic_row, bg=CARD)
+            cell.grid(row=0, column=idx, sticky="ew", padx=(0, 10) if idx < 3 else (0, 0))
+            ic_row.columnconfigure(idx, weight=1, uniform="bbar")
+            top_l = tk.Frame(cell, bg=CARD)
+            top_l.pack(fill="x")
+            tk.Label(top_l, text=blabel, bg=CARD, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(side="left")
+            pct_lbl = tk.Label(top_l, text="--%", bg=CARD, fg=FG, font=("Segoe UI", 8, "bold"))
+            pct_lbl.pack(side="right")
+            cv = tk.Canvas(cell, height=6, bg=CARD_ALT, highlightthickness=0)
+            cv.pack(fill="x", pady=(2, 0))
+            self.bot_bars[bkey] = (cv, pct_lbl)
+
+        self.lower_first_lbl = tk.Label(intel_card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=700)
+        self.lower_first_lbl.pack(fill="x", padx=12, pady=(2, 4))
+
+        cal_row = tk.Frame(intel_card, bg=CARD)
+        cal_row.pack(fill="x", padx=12, pady=(0, 7))
+        tk.Label(cal_row, text="Calibrate FPS (actual in-game avg):", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
+        tk.Entry(
+            cal_row, textvariable=self.cal_fps_var, width=7, bg=CARD_ALT, fg=FG, insertbackground=FG,
+            relief="flat", font=("Segoe UI", 8), highlightbackground=BORDER, highlightthickness=1
+        ).pack(side="left", padx=(6, 6), ipady=2)
+        ttk.Button(cal_row, text="Save", style="Ghost.TButton", command=self._save_calibration).pack(side="left")
+        ttk.Button(cal_row, text="Reset", style="Ghost.TButton", command=self._reset_calibration).pack(side="left", padx=(4, 8))
+        self.cal_status_lbl = tk.Label(cal_row, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8))
+        self.cal_status_lbl.pack(side="left")
+
         # Settings Table
         tbl_card = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         tbl_card.pack(fill="both", expand=True)
@@ -467,6 +511,50 @@ class RigTuneApp(tk.Tk):
             justify="left", anchor="nw", highlightbackground=BORDER, highlightthickness=1, padx=14, pady=12
         )
         self.spec_details_lbl.pack(fill="both", expand=True)
+
+    def _build_telemetry_tab(self):
+        top = tk.Frame(self.tab_tel, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        top.pack(fill="x", pady=10)
+        ti = tk.Frame(top, bg=CARD)
+        ti.pack(fill="x", padx=14, pady=12)
+
+        hdr = tk.Frame(ti, bg=CARD)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text="Live Hardware & Thermal Monitor", bg=CARD, fg=FG, font=("Segoe UI", 11, "bold")).pack(side="left")
+        self.tel_toggle_btn = ttk.Button(hdr, text="▶ Start Live Monitor (2s)", style="Accent.TButton", command=self._toggle_telemetry)
+        self.tel_toggle_btn.pack(side="right")
+        ttk.Button(hdr, text="Snapshot Now", style="Ghost.TButton", command=self._refresh_telemetry_once).pack(side="right", padx=(0, 8))
+
+        self.tel_banner_lbl = tk.Label(ti, text="Click 'Snapshot Now' or 'Start Live Monitor' to read live GPU temperature, VRAM, clocks, and RAM.", bg=CARD, fg=MUTED, font=("Segoe UI", 9), anchor="w")
+        self.tel_banner_lbl.pack(fill="x", pady=(6, 0))
+
+        cards = tk.Frame(self.tab_tel, bg=BG)
+        cards.pack(fill="x", pady=(0, 8))
+        for i in range(4):
+            cards.columnconfigure(i, weight=1, uniform="tcard")
+
+        self.tel_temp_val, self.tel_temp_sub = self._make_kpi(cards, 0, "GPU TEMP")
+        self.tel_util_val, self.tel_util_sub = self._make_kpi(cards, 1, "GPU LOAD")
+        self.tel_vram_val, self.tel_vram_sub = self._make_kpi(cards, 2, "LIVE VRAM")
+        self.tel_pwr_val, self.tel_pwr_sub = self._make_kpi(cards, 3, "POWER / CLOCKS")
+
+        ram_card = tk.Frame(self.tab_tel, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        ram_card.pack(fill="x", pady=(0, 8))
+        rh = tk.Frame(ram_card, bg=CARD)
+        rh.pack(fill="x", padx=14, pady=(10, 4))
+        tk.Label(rh, text="System RAM Usage", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.tel_ram_lbl = tk.Label(rh, text="-- / -- GB", bg=CARD, fg=MUTED, font=("Segoe UI", 9, "bold"))
+        self.tel_ram_lbl.pack(side="right")
+        self.tel_ram_canvas = tk.Canvas(ram_card, height=10, bg=CARD_ALT, highlightthickness=0)
+        self.tel_ram_canvas.pack(fill="x", padx=14, pady=(0, 12))
+
+        self.tel_tweaks_card = tk.Frame(self.tab_tel, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        self.tel_tweaks_card.pack(fill="both", expand=True)
+        tk.Label(self.tel_tweaks_card, text="Recommended Driver / Control Panel Tweaks (Active Game)", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(12, 4))
+        self.driver_tweaks_lbl = tk.Label(self.tel_tweaks_card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9), justify="left", anchor="nw")
+        self.driver_tweaks_lbl.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+        self._refresh_telemetry_once()
 
     def _build_checklist_tab(self):
         card = tk.Frame(self.tab_check, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
@@ -745,12 +833,19 @@ class RigTuneApp(tk.Tk):
         )
 
         game_key = self.game_var.get()
-        rec = recommend(self.specs, game_key, mode=self.mode_var.get(), res=self.res_var.get())
+        rec = recommend(
+            self.specs,
+            game_key,
+            mode=self.mode_var.get(),
+            res=self.res_var.get(),
+            calibration_factor=self.calibration_factor,
+        )
         self.last_rec = rec
 
         self.tbl_title_lbl.config(text=f"{rec['game']} ({rec['genre']}) — {rec['mode'].title()} @ {rec['resolution']}")
         self.kpi_fps_val.config(text=rec["estimated_fps"])
-        self.kpi_fps_sub.config(text=f"{rec['mode'].title()} @ {rec['resolution']}")
+        cal_tag = f" • cal {self.calibration_factor:.2f}x" if abs(self.calibration_factor - 1.0) >= 0.02 else ""
+        self.kpi_fps_sub.config(text=f"{rec['mode'].title()} @ {rec['resolution']}{cal_tag}")
 
         self.kpi_vram_val.config(text=rec["estimated_vram"].split(" (")[0])
         vram_pct = int(rec["estimated_vram"].split("(")[1].rstrip("%)")) if "(" in rec["estimated_vram"] else 50
@@ -760,7 +855,35 @@ class RigTuneApp(tk.Tk):
         )
 
         self.kpi_up_val.config(text=rec["settings"]["Upscaling"])
-        self.kpi_up_sub.config(text="Recommended upscaling")
+        dlss_tag = {"dlss3": "RTX 40 DLSS 3 FG", "dlss2": "RTX 20/30 DLSS 2", "none": "FSR / Native"}.get(rec.get("dlss_generation", "none"), "")
+        self.kpi_up_sub.config(text=dlss_tag)
+
+        # Phase 2: Bottleneck Breakdown bars
+        bd = rec.get("bottleneck", {})
+        for bkey in ("gpu", "cpu", "vram", "ram"):
+            cv, pct_lbl = self.bot_bars[bkey]
+            pct = int(bd.get(f"{bkey}_pct", 0))
+            pct_lbl.config(text=f"{pct}%", fg=RED if pct >= 95 else (AMBER if pct >= 80 else FG))
+            cv.update_idletasks()
+            bw = max(cv.winfo_width(), 90)
+            cv.delete("all")
+            color = RED if pct >= 95 else (AMBER if pct >= 80 else ACCENT)
+            cv.create_rectangle(0, 0, min(bw, int(bw * (pct / 100.0))), 6, fill=color, width=0)
+
+        self.lower_first_lbl.config(
+            text=f"Bottleneck: {bd.get('primary', '--')}  •  Lower first: {bd.get('lower_first', '--')}",
+            fg=AMBER if ("Limit" in bd.get("primary", "") or "Battery" in bd.get("primary", "")) else MUTED,
+        )
+        self.cal_status_lbl.config(
+            text=f"Active multiplier: {self.calibration_factor:.2f}x" if abs(self.calibration_factor - 1.0) >= 0.02 else "Default (uncalibrated)",
+            fg=GREEN if abs(self.calibration_factor - 1.0) >= 0.02 else MUTED,
+        )
+        if hasattr(self, "driver_tweaks_lbl"):
+            tweaks = rec.get("driver_tweaks", [])
+            self.driver_tweaks_lbl.config(
+                text="\n".join(f"•  {t}" for t in tweaks) + f"\n\nUpscaling note: {rec.get('upscale_note', '')}",
+                fg=FG,
+            )
 
         if rec["warnings"]:
             self.kpi_bot_val.config(text=f"{len(rec['warnings'])} Warn", fg=AMBER)
@@ -820,6 +943,99 @@ class RigTuneApp(tk.Tk):
                 f"Free Disk:    {self.specs['disk_free_gb']} GB\n"
             )
         )
+
+    # ---------- Phase 2: FPS Calibration & Live Telemetry ----------
+
+    def _save_calibration(self):
+        raw = self.cal_fps_var.get().strip()
+        try:
+            actual = float(raw)
+            if actual < 5 or actual > 600:
+                raise ValueError("Out of range")
+        except Exception:
+            messagebox.showwarning("Invalid FPS", "Enter a realistic average FPS number (e.g. 52).")
+            return
+
+        base_rec = recommend(self.specs, self.game_var.get(), mode=self.mode_var.get(), res=self.res_var.get(), calibration_factor=1.0)
+        est_mid = max(float(base_rec.get("estimated_mid_fps", 60)), 1.0)
+        new_factor = max(0.5, min(2.0, actual / est_mid))
+        self.calibration_factor = round(new_factor, 2)
+        self.user_cfg["fps_calibration"] = self.calibration_factor
+        save_user_config(self.user_cfg)
+        self.refresh_recommendation()
+        messagebox.showinfo(
+            "Calibration Saved",
+            f"Calibrated RigTune to {self.calibration_factor:.2f}x based on your {actual:.0f} FPS result in {base_rec['game']}.\n"
+            f"Future estimates across all games now reflect your PC's real cooling and wattage."
+        )
+
+    def _reset_calibration(self):
+        self.calibration_factor = 1.0
+        self.cal_fps_var.set("")
+        self.user_cfg["fps_calibration"] = 1.0
+        save_user_config(self.user_cfg)
+        self.refresh_recommendation()
+
+    def _toggle_telemetry(self):
+        if self.telemetry_running:
+            self.telemetry_running = False
+            if self.telemetry_job:
+                try:
+                    self.after_cancel(self.telemetry_job)
+                except Exception:
+                    pass
+                self.telemetry_job = None
+            self.tel_toggle_btn.config(text="▶ Start Live Monitor (2s)")
+        else:
+            self.telemetry_running = True
+            self.tel_toggle_btn.config(text="■ Stop Live Monitor")
+            self._poll_telemetry()
+
+    def _poll_telemetry(self):
+        if not self.telemetry_running:
+            return
+        self._refresh_telemetry_once()
+        self.telemetry_job = self.after(2000, self._poll_telemetry)
+
+    def _refresh_telemetry_once(self):
+        snap = get_telemetry_snapshot()
+        gpu = snap["gpu"]
+        ram = snap["ram"]
+
+        if gpu.get("available"):
+            t_color = RED if gpu["thermal_level"] == "hot" else (AMBER if gpu["thermal_level"] == "warm" else GREEN)
+            self.tel_temp_val.config(text=f"{gpu['temp_c']} °C", fg=t_color)
+            self.tel_temp_sub.config(text=gpu["thermal_status"], fg=t_color)
+            self.tel_util_val.config(text=f"{gpu['util_pct']}%")
+            self.tel_util_sub.config(text=gpu["name"][:24])
+            self.tel_vram_val.config(text=f"{gpu['vram_used_mb']}/{gpu['vram_total_mb']} MB")
+            self.tel_vram_sub.config(text=f"{gpu['vram_pct']}% used", fg=RED if gpu["vram_pct"] >= 90 else (AMBER if gpu["vram_pct"] >= 75 else GREEN))
+            self.tel_pwr_val.config(text=f"{gpu['power_w']} W")
+            self.tel_pwr_sub.config(text=f"{gpu['core_mhz']} / {gpu['mem_mhz']} MHz")
+            self.tel_banner_lbl.config(
+                text=f"Live NVIDIA telemetry active — {gpu['name']} ({gpu['thermal_status']}).",
+                fg=t_color,
+            )
+        else:
+            self.tel_temp_val.config(text="N/A", fg=MUTED)
+            self.tel_temp_sub.config(text="No NVIDIA GPU found", fg=MUTED)
+            self.tel_util_val.config(text="N/A", fg=MUTED)
+            self.tel_util_sub.config(text="nvidia-smi unavailable")
+            self.tel_vram_val.config(text="N/A", fg=MUTED)
+            self.tel_vram_sub.config(text="Use Specs tab override")
+            self.tel_pwr_val.config(text="N/A", fg=MUTED)
+            self.tel_pwr_sub.config(text="NVIDIA-only readout")
+            self.tel_banner_lbl.config(
+                text="No NVIDIA GPU / nvidia-smi detected on this system — showing live System RAM telemetry.",
+                fg=AMBER,
+            )
+
+        self.tel_ram_lbl.config(text=f"{ram['used_gb']} / {ram['total_gb']} GB ({ram['pct']}%)")
+        self.tel_ram_canvas.update_idletasks()
+        rw = max(self.tel_ram_canvas.winfo_width(), 200)
+        self.tel_ram_canvas.delete("all")
+        rc = RED if ram["pct"] >= 90 else (AMBER if ram["pct"] >= 75 else ACCENT)
+        self.tel_ram_canvas.create_rectangle(0, 0, min(rw, int(rw * (ram["pct"] / 100.0))), 10, fill=rc, width=0)
 
     def refresh_checklist(self):
         done = sum(1 for v in self.check_vars.values() if v.get())
