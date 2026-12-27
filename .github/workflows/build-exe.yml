@@ -21,7 +21,7 @@ jobs:
         run: python -m pip install --upgrade pip pyinstaller
 
       - name: Build RigTune.exe
-        run: python -m PyInstaller --onefile --windowed --clean --name RigTune --hidden-import game_booster rigtune_app.py
+        run: python -m PyInstaller --onefile --windowed --clean --name RigTune --hidden-import game_booster --hidden-import optimizer rigtune_app.py
 
       - name: Upload RigTune.exe Artifact
         uses: actions/upload-artifact@v4
