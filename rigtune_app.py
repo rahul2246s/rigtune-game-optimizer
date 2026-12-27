@@ -7,13 +7,29 @@ standalone Windows .exe with PyInstaller and zero extra runtime dependencies.
 """
 
 import json
+import os
 import platform
 import subprocess
 import sys
+import threading
 import tkinter as tk
+import webbrowser
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from game_booster import GAMES, detect_specs, match_cpu, match_gpu, recommend
+from optimizer import (
+    SUPPORTED_AUTO_CONFIG,
+    activate_high_performance_plan,
+    apply_auto_optimization,
+    find_game_config_path,
+    get_latest_backup,
+    load_user_config,
+    restore_latest_backup,
+    save_user_config,
+    scan_all_installed_games,
+    set_power_plan_guid,
+)
 
 # PC & Laptop model presets for quick one-click configuration
 MODEL_PRESETS = [
@@ -34,7 +50,6 @@ MODEL_PRESETS = [
     ("Enthusiast Desktop (i9-14900K • RTX 4080 • 32GB)", "Intel Core i9-14900K (24C/32T)", "NVIDIA GeForce RTX 4080", 16.0, 32, "4k"),
 ]
 
-# CPU dropdown choices
 CPU_CHOICES = [
     ("Auto-detected", None),
     ("AMD Ryzen 7 7435HS (8C/16T)", "AMD Ryzen 7 7435HS (8C/16T)"),
@@ -58,7 +73,6 @@ CPU_CHOICES = [
     ("Intel Core i9-14900K (Desktop)", "Intel Core i9-14900K (24C/32T)"),
 ]
 
-# GPU dropdown choices
 GPU_CHOICES = [
     ("Auto-detected", None, None),
     ("NVIDIA RTX 2050 Mobile (4GB)", "NVIDIA GeForce RTX 2050 Laptop GPU", 4.0),
@@ -108,7 +122,7 @@ AMBER = "#fbbf24"
 RED = "#f87171"
 
 
-def get_top_ram_processes(limit=10):
+def get_top_ram_processes(limit=12):
     """Returns list of (name, ram_mb) tuples sorted by memory usage."""
     system = platform.system()
     results = []
@@ -146,29 +160,12 @@ def get_top_ram_processes(limit=10):
     return results
 
 
-def set_high_performance_power_plan():
-    """Windows only: switches active power plan to High performance if present."""
-    if platform.system() != "Windows":
-        return False, "Power plan switching is only available on Windows."
-    try:
-        out = subprocess.check_output(["powercfg", "-list"], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for line in out.splitlines():
-            if "high performance" in line.lower() or "ultimate performance" in line.lower():
-                for token in line.split():
-                    if len(token) == 36 and token.count("-") == 4:
-                        subprocess.check_call(["powercfg", "-setactive", token], timeout=5)
-                        return True, f"Activated power plan: {token}"
-        return False, "No 'High performance' power plan found on this PC."
-    except Exception as exc:
-        return False, f"Could not switch power plan: {exc}"
-
-
 class RigTuneApp(tk.Tk):
     def __init__(self, demo_tuf=False):
         super().__init__()
         self.title("RigTune — Pre-Launch Game Optimizer")
-        self.geometry("1040x720")
-        self.minsize(840, 600)
+        self.geometry("1080x740")
+        self.minsize(880, 620)
         self.configure(bg=BG)
 
         self.detected_specs = detect_specs()
@@ -182,8 +179,13 @@ class RigTuneApp(tk.Tk):
             })
 
         self.specs = dict(self.detected_specs)
+        self.installed_games = scan_all_installed_games()
+        self.prev_power_guid = None
+        self.boost_active = False
+
         self.game_var = tk.StringVar(value="cyberpunk")
         self.search_var = tk.StringVar(value="")
+        self.installed_only_var = tk.BooleanVar(value=False)
         self.mode_var = tk.StringVar(value="balanced")
         self.res_var = tk.StringVar(value="1080p")
         self.ac_var = tk.BooleanVar(value=bool(self.specs.get("on_ac", True)))
@@ -217,39 +219,44 @@ class RigTuneApp(tk.Tk):
         style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(14, 8), font=("Segoe UI", 10, "bold"), borderwidth=0)
         style.map("TNotebook.Tab", background=[("selected", ACCENT)], foreground=[("selected", "#ffffff")])
 
-        style.configure("Treeview", background=CARD, foreground=FG, fieldbackground=CARD, rowheight=26, borderwidth=0, font=("Segoe UI", 9))
+        style.configure("Treeview", background=CARD, foreground=FG, fieldbackground=CARD, rowheight=25, borderwidth=0, font=("Segoe UI", 9))
         style.configure("Treeview.Heading", background=CARD_ALT, foreground=MUTED, font=("Segoe UI", 9, "bold"), borderwidth=0)
         style.map("Treeview", background=[("selected", "#28354f")], foreground=[("selected", FG)])
 
         style.configure("TCombobox", fieldbackground=CARD_ALT, background=CARD_ALT, foreground=FG, arrowcolor=FG)
         style.map("TCombobox", fieldbackground=[("readonly", CARD_ALT)], foreground=[("readonly", FG)])
 
-        style.configure("TCheckbutton", background=CARD_ALT, foreground=FG, font=("Segoe UI", 10))
+        style.configure("TCheckbutton", background=CARD_ALT, foreground=FG, font=("Segoe UI", 9))
         style.map("TCheckbutton", background=[("active", CARD_ALT)])
+        style.configure("CardCheck.TCheckbutton", background=CARD, foreground=MUTED, font=("Segoe UI", 8))
+        style.map("CardCheck.TCheckbutton", background=[("active", CARD)])
 
-        style.configure("Accent.TButton", background=ACCENT, foreground="#ffffff", font=("Segoe UI", 9, "bold"), padding=(12, 6), borderwidth=0)
+        style.configure("Accent.TButton", background=ACCENT, foreground="#ffffff", font=("Segoe UI", 9, "bold"), padding=(11, 5), borderwidth=0)
         style.map("Accent.TButton", background=[("active", ACCENT_HOVER)])
 
-        style.configure("Ghost.TButton", background=CARD_ALT, foreground=FG, font=("Segoe UI", 9), padding=(10, 6), borderwidth=0)
+        style.configure("Success.TButton", background="#10b981", foreground="#071a12", font=("Segoe UI", 9, "bold"), padding=(11, 5), borderwidth=0)
+        style.map("Success.TButton", background=[("active", "#34d399")])
+
+        style.configure("Ghost.TButton", background=CARD_ALT, foreground=FG, font=("Segoe UI", 9), padding=(9, 5), borderwidth=0)
         style.map("Ghost.TButton", background=[("active", BORDER)])
 
     def _build_header(self):
         hdr = tk.Frame(self, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        hdr.pack(fill="x", padx=14, pady=(14, 8))
+        hdr.pack(fill="x", padx=14, pady=(12, 8))
 
         left = tk.Frame(hdr, bg=CARD)
-        left.pack(side="left", padx=14, pady=10)
+        left.pack(side="left", padx=14, pady=9)
 
         title_row = tk.Frame(left, bg=CARD)
         title_row.pack(anchor="w")
         tk.Label(title_row, text="RigTune", bg=CARD, fg=FG, font=("Segoe UI", 15, "bold")).pack(side="left")
-        tk.Label(title_row, text=f"  PRE-LAUNCH OPTIMIZER  •  {len(GAMES)} GAMES", bg=CARD, fg=ACCENT, font=("Segoe UI", 8, "bold")).pack(side="left", pady=(4, 0))
+        tk.Label(title_row, text=f"  AUTO-OPTIMIZER  •  {len(GAMES)} GAMES", bg=CARD, fg=ACCENT, font=("Segoe UI", 8, "bold")).pack(side="left", pady=(4, 0))
 
         self.hdr_rig_lbl = tk.Label(left, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9))
         self.hdr_rig_lbl.pack(anchor="w", pady=(2, 0))
 
         right = tk.Frame(hdr, bg=CARD)
-        right.pack(side="right", padx=14, pady=10)
+        right.pack(side="right", padx=14, pady=9)
 
         self.ac_btn = tk.Button(
             right, text="● Plugged In (AC)", command=self._toggle_ac,
@@ -262,7 +269,7 @@ class RigTuneApp(tk.Tk):
 
     def _build_tabs(self):
         nb = ttk.Notebook(self)
-        nb.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+        nb.pack(fill="both", expand=True, padx=14, pady=(0, 12))
 
         self.tab_opt = tk.Frame(nb, bg=BG)
         self.tab_specs = tk.Frame(nb, bg=BG)
@@ -272,7 +279,7 @@ class RigTuneApp(tk.Tk):
         nb.add(self.tab_opt, text="Graphics Optimizer")
         nb.add(self.tab_specs, text="My PC Specs & Laptops")
         nb.add(self.tab_check, text="Pre-Launch Check")
-        nb.add(self.tab_procs, text="RAM & Power Boost")
+        nb.add(self.tab_procs, text="RAM & Boost Session")
 
         self._build_optimizer_tab()
         self._build_specs_tab()
@@ -280,9 +287,9 @@ class RigTuneApp(tk.Tk):
         self._build_procs_tab()
 
     def _build_optimizer_tab(self):
-        # Quick spec selector strip at the top of Optimizer tab
+        # Quick spec selector strip
         quick = tk.Frame(self.tab_opt, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        quick.pack(fill="x", pady=(10, 8))
+        quick.pack(fill="x", pady=(8, 8))
         qi = tk.Frame(quick, bg=CARD)
         qi.pack(fill="x", padx=12, pady=8)
 
@@ -304,25 +311,34 @@ class RigTuneApp(tk.Tk):
         res_cb.pack(side="left", padx=(6, 0))
         res_cb.bind("<<ComboboxSelected>>", lambda _e: self.refresh_recommendation())
 
-        # Main split: Left = searchable games list | Right = KPIs + settings table
+        # Main split: Left = searchable games list | Right = KPIs + auto-optimize + settings
         body = tk.Frame(self.tab_opt, bg=BG)
         body.pack(fill="both", expand=True)
 
-        left = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, width=265)
+        left = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1, width=275)
         left.pack(side="left", fill="y", padx=(0, 10))
         left.pack_propagate(False)
 
-        tk.Label(left, text=f"Search Games ({len(GAMES)})", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 4))
+        lhdr = tk.Frame(left, bg=CARD)
+        lhdr.pack(fill="x", padx=10, pady=(10, 4))
+        tk.Label(lhdr, text=f"Games ({len(GAMES)})", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
+        ttk.Button(lhdr, text="Scan", style="Ghost.TButton", command=self._rescan_games).pack(side="right")
 
         search_entry = tk.Entry(
             left, textvariable=self.search_var, bg=CARD_ALT, fg=FG, insertbackground=FG,
             relief="flat", font=("Segoe UI", 9), highlightbackground=BORDER, highlightthickness=1
         )
-        search_entry.pack(fill="x", padx=10, pady=(0, 6), ipady=4)
+        search_entry.pack(fill="x", padx=10, pady=(0, 4), ipady=4)
         self.search_var.trace_add("write", lambda *_: self._populate_game_list())
 
-        self.match_count_lbl = tk.Label(left, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8))
-        self.match_count_lbl.pack(anchor="w", padx=10, pady=(0, 4))
+        filter_row = tk.Frame(left, bg=CARD)
+        filter_row.pack(fill="x", padx=10, pady=(0, 4))
+        ttk.Checkbutton(
+            filter_row, text="Installed only", variable=self.installed_only_var,
+            style="CardCheck.TCheckbutton", command=self._populate_game_list
+        ).pack(side="left")
+        self.match_count_lbl = tk.Label(filter_row, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8))
+        self.match_count_lbl.pack(side="right")
 
         list_wrap = tk.Frame(left, bg=CARD)
         list_wrap.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -356,20 +372,34 @@ class RigTuneApp(tk.Tk):
         # Advisory + VRAM bar
         bar_wrap = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         bar_wrap.pack(fill="x", pady=(0, 8))
-        self.advisory_lbl = tk.Label(bar_wrap, text="", bg=CARD, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=680)
+        self.advisory_lbl = tk.Label(bar_wrap, text="", bg=CARD, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=700)
         self.advisory_lbl.pack(fill="x", padx=12, pady=(8, 4))
         self.vram_canvas = tk.Canvas(bar_wrap, height=8, bg=CARD_ALT, highlightthickness=0)
-        self.vram_canvas.pack(fill="x", padx=12, pady=(0, 9))
+        self.vram_canvas.pack(fill="x", padx=12, pady=(0, 8))
+
+        # Phase 1: Auto-Optimize & Launch Action Bar
+        auto_card = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        auto_card.pack(fill="x", pady=(0, 8))
+        ac_top = tk.Frame(auto_card, bg=CARD)
+        ac_top.pack(fill="x", padx=12, pady=(8, 4))
+
+        ttk.Button(ac_top, text="⚡ Auto-Apply Config", style="Accent.TButton", command=self._auto_apply_config).pack(side="left")
+        ttk.Button(ac_top, text="↩ Restore Backup", style="Ghost.TButton", command=self._restore_backup).pack(side="left", padx=(6, 0))
+        ttk.Button(ac_top, text="Link .exe", style="Ghost.TButton", command=self._link_game_exe).pack(side="left", padx=(6, 0))
+        ttk.Button(ac_top, text="▶ Launch & Boost", style="Success.TButton", command=self._launch_and_boost).pack(side="right")
+
+        self.auto_status_lbl = tk.Label(auto_card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w")
+        self.auto_status_lbl.pack(fill="x", padx=12, pady=(0, 7))
 
         # Settings Table
         tbl_card = tk.Frame(right, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         tbl_card.pack(fill="both", expand=True)
 
         tbl_hdr = tk.Frame(tbl_card, bg=CARD)
-        tbl_hdr.pack(fill="x", padx=12, pady=(10, 4))
+        tbl_hdr.pack(fill="x", padx=12, pady=(9, 4))
         self.tbl_title_lbl = tk.Label(tbl_hdr, text="Recommended Settings", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold"))
         self.tbl_title_lbl.pack(side="left")
-        ttk.Button(tbl_hdr, text="Export .ps1", style="Accent.TButton", command=self._export_ps1).pack(side="right")
+        ttk.Button(tbl_hdr, text="Export .ps1", style="Ghost.TButton", command=self._export_ps1).pack(side="right")
         ttk.Button(tbl_hdr, text="Copy Summary", style="Ghost.TButton", command=self._copy_summary).pack(side="right", padx=(0, 6))
 
         cols = ("setting", "value", "impact")
@@ -380,17 +410,17 @@ class RigTuneApp(tk.Tk):
         self.tree.column("setting", width=180, anchor="w")
         self.tree.column("value", width=180, anchor="w")
         self.tree.column("impact", width=330, anchor="w")
-        self.tree.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self.tree.pack(fill="both", expand=True, padx=12, pady=(0, 10))
 
     def _make_kpi(self, parent, col, title):
         card = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         padx = (0, 6) if col < 3 else (0, 0)
         card.grid(row=0, column=col, sticky="nsew", padx=padx)
-        tk.Label(card, text=title, bg=CARD, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10, pady=(9, 2))
+        tk.Label(card, text=title, bg=CARD, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10, pady=(8, 1))
         val = tk.Label(card, text="--", bg=CARD, fg=FG, font=("Segoe UI", 12, "bold"))
         val.pack(anchor="w", padx=10)
         sub = tk.Label(card, text="--", bg=CARD, fg=MUTED, font=("Segoe UI", 8))
-        sub.pack(anchor="w", padx=10, pady=(1, 9))
+        sub.pack(anchor="w", padx=10, pady=(1, 8))
         return val, sub
 
     def _build_specs_tab(self):
@@ -403,31 +433,26 @@ class RigTuneApp(tk.Tk):
         grid = tk.Frame(card, bg=CARD)
         grid.pack(fill="x", padx=14, pady=(0, 14))
 
-        # Model Preset dropdown
         tk.Label(grid, text="Laptop / PC Model:", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=0, column=0, sticky="w", pady=6)
         model_cb = ttk.Combobox(grid, textvariable=self.model_preset_var, values=[p[0] for p in MODEL_PRESETS], state="readonly", width=52)
         model_cb.grid(row=0, column=1, sticky="w", padx=(12, 0), pady=6)
         model_cb.bind("<<ComboboxSelected>>", lambda _e: self._apply_model_preset())
 
-        # CPU dropdown
         tk.Label(grid, text="CPU (Processor):", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=1, column=0, sticky="w", pady=6)
         cpu_cb = ttk.Combobox(grid, textvariable=self.cpu_override_var, values=[c[0] for c in CPU_CHOICES], state="readonly", width=44)
         cpu_cb.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=6)
         cpu_cb.bind("<<ComboboxSelected>>", lambda _e: self._apply_spec_overrides())
 
-        # GPU dropdown
         tk.Label(grid, text="GPU (Graphics Card):", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=2, column=0, sticky="w", pady=6)
         gpu_cb = ttk.Combobox(grid, textvariable=self.gpu_override_var, values=[g[0] for g in GPU_CHOICES], state="readonly", width=44)
         gpu_cb.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=6)
         gpu_cb.bind("<<ComboboxSelected>>", lambda _e: self._apply_spec_overrides())
 
-        # Total RAM dropdown
         tk.Label(grid, text="Total System RAM:", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=3, column=0, sticky="w", pady=6)
         ram_cb = ttk.Combobox(grid, textvariable=self.ram_override_var, values=["8 GB", "16 GB", "24 GB", "32 GB", "64 GB"], state="readonly", width=16)
         ram_cb.grid(row=3, column=1, sticky="w", padx=(12, 0), pady=6)
         ram_cb.bind("<<ComboboxSelected>>", lambda _e: self._apply_spec_overrides())
 
-        # Resolution dropdown
         tk.Label(grid, text="Display Resolution:", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=4, column=0, sticky="w", pady=6)
         res_cb = ttk.Combobox(grid, textvariable=self.res_var, values=["720p", "900p", "1080p", "1440p", "4k"], state="readonly", width=16)
         res_cb.grid(row=4, column=1, sticky="w", padx=(12, 0), pady=6)
@@ -466,22 +491,24 @@ class RigTuneApp(tk.Tk):
         inner = tk.Frame(top, bg=CARD)
         inner.pack(fill="x", padx=14, pady=12)
 
-        tk.Label(inner, text="Pre-Launch System Actions (Safe & Non-Destructive)", bg=CARD, fg=FG, font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        tk.Label(inner, text="Inspect top RAM-consuming apps before launching a game, or activate the Windows High Performance power plan.", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 10))
+        tk.Label(inner, text="RAM & Power Boost Session", bg=CARD, fg=FG, font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        tk.Label(inner, text="Switch to High Performance power plan before gaming and restore your previous plan cleanly when finished.", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 10))
 
         btns = tk.Frame(inner, bg=CARD)
         btns.pack(anchor="w")
         ttk.Button(btns, text="Refresh Top RAM Apps", style="Accent.TButton", command=self._refresh_procs).pack(side="left")
-        ttk.Button(btns, text="Set High Performance Power Plan", style="Ghost.TButton", command=self._activate_power_plan).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Activate High Performance", style="Success.TButton", command=self._activate_power_plan).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Restore Previous Plan", style="Ghost.TButton", command=self._restore_power_plan).pack(side="left", padx=(8, 0))
+        ttk.Button(btns, text="Close Selected App", style="Ghost.TButton", command=self._close_selected_proc).pack(side="left", padx=(8, 0))
 
-        self.power_status_lbl = tk.Label(inner, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9))
+        self.power_status_lbl = tk.Label(inner, text="Boost Session: Idle", bg=CARD, fg=MUTED, font=("Segoe UI", 9))
         self.power_status_lbl.pack(anchor="w", pady=(8, 0))
 
         tbl = tk.Frame(self.tab_procs, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         tbl.pack(fill="both", expand=True)
-        tk.Label(tbl, text="Top Memory-Consuming Processes", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(10, 4))
+        tk.Label(tbl, text="Top Memory-Consuming Processes (select a row to close it before gaming)", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(10, 4))
 
-        self.proc_tree = ttk.Treeview(tbl, columns=("name", "mb"), show="headings")
+        self.proc_tree = ttk.Treeview(tbl, columns=("name", "mb"), show="headings", selectmode="browse")
         self.proc_tree.heading("name", text="Process Name")
         self.proc_tree.heading("mb", text="RAM Usage (MB)")
         self.proc_tree.column("name", width=520, anchor="w")
@@ -489,23 +516,34 @@ class RigTuneApp(tk.Tk):
         self.proc_tree.pack(fill="both", expand=True, padx=14, pady=(0, 14))
         self._refresh_procs()
 
-    # ---------- Game Search & Selection ----------
+    # ---------- Game Search & Installed Scan ----------
+
+    def _rescan_games(self):
+        self.installed_games = scan_all_installed_games()
+        self._populate_game_list()
+        self.refresh_recommendation()
+        messagebox.showinfo("Game Scan Complete", f"Detected {len(self.installed_games)} installed game(s) across Steam, Epic, Riot, and custom links.")
 
     def _populate_game_list(self):
         query = self.search_var.get().strip().lower()
+        only_inst = self.installed_only_var.get()
         self.game_listbox.delete(0, "end")
         self.filtered_game_keys = []
         current_idx = None
 
-        for key, info in sorted(GAMES.items(), key=lambda kv: kv[1]["name"].lower()):
+        for key, info in sorted(GAMES.items(), key=lambda kv: (kv[0] not in self.installed_games, kv[1]["name"].lower())):
+            is_inst = key in self.installed_games
+            if only_inst and not is_inst:
+                continue
             haystack = f"{key} {info['name']} {info.get('genre', '')}".lower()
             if not query or query in haystack:
                 self.filtered_game_keys.append(key)
-                self.game_listbox.insert("end", f"{info['name']}  ({info.get('genre', '')})")
+                badge = "✓ " if is_inst else ""
+                self.game_listbox.insert("end", f"{badge}{info['name']}  ({info.get('genre', '')})")
                 if key == self.game_var.get():
                     current_idx = len(self.filtered_game_keys) - 1
 
-        self.match_count_lbl.config(text=f"Showing {len(self.filtered_game_keys)} of {len(GAMES)} games")
+        self.match_count_lbl.config(text=f"{len(self.filtered_game_keys)}/{len(GAMES)} shown ({len(self.installed_games)} installed)")
         if current_idx is not None:
             self.game_listbox.selection_set(current_idx)
             self.game_listbox.see(current_idx)
@@ -518,6 +556,113 @@ class RigTuneApp(tk.Tk):
         if 0 <= idx < len(self.filtered_game_keys):
             self.game_var.set(self.filtered_game_keys[idx])
             self.refresh_recommendation()
+
+    # ---------- Phase 1: Auto-Apply, Restore, Link EXE, Launch & Boost ----------
+
+    def _auto_apply_config(self):
+        game_key = self.game_var.get()
+        game_name = GAMES[game_key]["name"]
+        if game_key not in SUPPORTED_AUTO_CONFIG:
+            messagebox.showinfo(
+                "Manual Settings Only",
+                f"Automatic config file writing for {game_name} isn't added yet.\n\n"
+                f"Currently auto-supported: Valorant, Fortnite, GTA V, RDR2, Cyberpunk 2077, and Counter-Strike 2.\n"
+                f"Use 'Copy Summary' to apply settings in-game."
+            )
+            return
+
+        info = self.installed_games.get(game_key)
+        cfg_path = find_game_config_path(game_key, installed_info=info)
+        if not cfg_path:
+            chosen = filedialog.askopenfilename(
+                title=f"Locate config file for {game_name}",
+                filetypes=[("Config files", "*.ini *.xml *.json *.cfg"), ("All files", "*.*")]
+            )
+            if not chosen:
+                return
+            cfg_path = Path(chosen)
+            user_cfg = load_user_config()
+            user_cfg.setdefault("custom_configs", {})[game_key] = str(cfg_path)
+            save_user_config(user_cfg)
+
+        ok, msg, changes = apply_auto_optimization(game_key, self.last_rec, cfg_path)
+        if ok:
+            self.auto_status_lbl.config(text=f"✓ {msg}", fg=GREEN)
+            messagebox.showinfo("Settings Applied", f"{msg}\n\nUpdated:\n" + "\n".join(f"• {c}" for c in changes))
+        else:
+            self.auto_status_lbl.config(text=f"✗ {msg}", fg=RED)
+            messagebox.showerror("Auto-Apply Failed", msg)
+
+    def _restore_backup(self):
+        game_key = self.game_var.get()
+        ok, msg = restore_latest_backup(game_key)
+        self.auto_status_lbl.config(text=("✓ " if ok else "ℹ ") + msg.splitlines()[0], fg=GREEN if ok else AMBER)
+        if ok:
+            messagebox.showinfo("Backup Restored", msg)
+        else:
+            messagebox.showinfo("No Backup", msg)
+
+    def _link_game_exe(self):
+        game_key = self.game_var.get()
+        game_name = GAMES[game_key]["name"]
+        exe = filedialog.askopenfilename(
+            title=f"Select {game_name} executable",
+            filetypes=[("Executables", "*.exe"), ("All files", "*.*")]
+        )
+        if not exe:
+            return
+        cfg = load_user_config()
+        cfg.setdefault("custom_exes", {})[game_key] = exe
+        save_user_config(cfg)
+        self.installed_games = scan_all_installed_games()
+        self._populate_game_list()
+        self.refresh_recommendation()
+        messagebox.showinfo("Linked", f"Saved launcher path for {game_name}:\n{exe}")
+
+    def _launch_and_boost(self):
+        game_key = self.game_var.get()
+        game_name = GAMES[game_key]["name"]
+        info = self.installed_games.get(game_key, {})
+        exe_path = info.get("exe_path")
+        launch_uri = info.get("launch_uri")
+
+        if not exe_path and not launch_uri:
+            messagebox.showinfo(
+                "Game Not Linked",
+                f"RigTune didn't find {game_name} installed via Steam/Epic/Riot yet.\n"
+                f"Click 'Link .exe' first to point RigTune to its executable."
+            )
+            return
+
+        if not self.specs.get("on_ac", True):
+            proceed = messagebox.askyesno("On Battery", "Your laptop appears to be on battery. Continue launching anyway?")
+            if not proceed:
+                return
+
+        ok, prev_guid, msg = activate_high_performance_plan()
+        if prev_guid:
+            self.prev_power_guid = prev_guid
+        self.boost_active = ok
+        self.power_status_lbl.config(text=f"Boost Session: {msg}", fg=GREEN if ok else AMBER)
+
+        try:
+            if exe_path and Path(exe_path).exists():
+                proc = subprocess.Popen([exe_path], cwd=str(Path(exe_path).parent))
+                self.auto_status_lbl.config(text=f"▶ Launched {game_name} (Boost active — will restore power plan when closed)", fg=GREEN)
+
+                def _watch():
+                    proc.wait()
+                    if self.prev_power_guid:
+                        set_power_plan_guid(self.prev_power_guid)
+                    self.boost_active = False
+                    self.after(0, lambda: self.power_status_lbl.config(text="Boost Session: Game exited — previous power plan restored.", fg=GREEN))
+
+                threading.Thread(target=_watch, daemon=True).start()
+            elif launch_uri:
+                webbrowser.open(launch_uri)
+                self.auto_status_lbl.config(text=f"▶ Launched {game_name} via {info.get('source', 'Steam')} — restore power plan in RAM & Boost tab when done.", fg=GREEN)
+        except Exception as exc:
+            messagebox.showerror("Launch Failed", f"Could not launch {game_name}:\n{exc}")
 
     # ---------- Hardware Presets & Overrides ----------
 
@@ -543,7 +688,6 @@ class RigTuneApp(tk.Tk):
                 self.specs["ram_gb"] = ram_gb
                 self.res_var.set(res)
 
-                # Sync dropdowns cleanly
                 self.cpu_override_var.set(cpu_name if any(c[0] == cpu_name for c in CPU_CHOICES) else "Auto-detected")
                 gpu_match = next((g[0] for g in GPU_CHOICES if g[1] == gpu_name), "Auto-detected")
                 self.gpu_override_var.set(gpu_match)
@@ -552,14 +696,12 @@ class RigTuneApp(tk.Tk):
                 return
 
     def _apply_spec_overrides(self):
-        # CPU
         c_sel = self.cpu_override_var.get()
         for label, cname in CPU_CHOICES:
             if label == c_sel:
                 self.specs["cpu"] = self.detected_specs["cpu"] if cname is None else cname
                 break
 
-        # GPU
         g_sel = self.gpu_override_var.get()
         for label, gname, gvram in GPU_CHOICES:
             if label == g_sel:
@@ -571,7 +713,6 @@ class RigTuneApp(tk.Tk):
                     self.specs["vram_gb"] = gvram
                 break
 
-        # RAM
         r_sel = self.ram_override_var.get().replace(" GB", "").strip()
         if r_sel.isdigit():
             self.specs["ram_gb"] = int(r_sel)
@@ -603,7 +744,8 @@ class RigTuneApp(tk.Tk):
             text=f"{self.specs['cpu']}  •  {self.specs['gpu']} ({self.specs['vram_gb']} GB)  •  {self.specs['ram_gb']} GB RAM  •  {self.specs['disk_free_gb']} GB Free"
         )
 
-        rec = recommend(self.specs, self.game_var.get(), mode=self.mode_var.get(), res=self.res_var.get())
+        game_key = self.game_var.get()
+        rec = recommend(self.specs, game_key, mode=self.mode_var.get(), res=self.res_var.get())
         self.last_rec = rec
 
         self.tbl_title_lbl.config(text=f"{rec['game']} ({rec['genre']}) — {rec['mode'].title()} @ {rec['resolution']}")
@@ -631,6 +773,16 @@ class RigTuneApp(tk.Tk):
                 text=f"✓  {rec['game']} looks ready to run smoothly at {rec['resolution']} with {rec['settings']['Upscaling']}.",
                 fg=GREEN,
             )
+
+        # Auto-config status line
+        inst = self.installed_games.get(game_key)
+        backup = get_latest_backup(game_key)
+        parts = []
+        parts.append(f"Installed ({inst.get('source', 'Custom')})" if inst else "Not detected on PC")
+        parts.append("Auto-config supported" if game_key in SUPPORTED_AUTO_CONFIG else "Manual config")
+        if backup:
+            parts.append(f"Backup: {backup['timestamp']}")
+        self.auto_status_lbl.config(text="  •  ".join(parts), fg=GREEN if (inst or backup) else MUTED)
 
         self.vram_canvas.update_idletasks()
         w = max(self.vram_canvas.winfo_width(), 200)
@@ -681,12 +833,41 @@ class RigTuneApp(tk.Tk):
     def _refresh_procs(self):
         for row in self.proc_tree.get_children():
             self.proc_tree.delete(row)
-        for name, mb in get_top_ram_processes(10):
+        for name, mb in get_top_ram_processes(12):
             self.proc_tree.insert("", "end", values=(name, f"{mb:,} MB"))
 
+    def _close_selected_proc(self):
+        sel = self.proc_tree.selection()
+        if not sel:
+            return
+        name = str(self.proc_tree.item(sel[0], "values")[0])
+        if platform.system() != "Windows":
+            messagebox.showinfo("Windows Only", f"Closing '{name}' automatically is enabled on Windows.")
+            return
+        if not messagebox.askyesno("Close Process", f"Close all '{name}.exe' processes to free RAM before gaming?\n(Unsaved work in that app may be lost.)"):
+            return
+        try:
+            subprocess.check_call(["taskkill", "/IM", f"{name}.exe", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.power_status_lbl.config(text=f"Closed {name}.exe to free RAM.", fg=GREEN)
+            self._refresh_procs()
+        except Exception as exc:
+            messagebox.showerror("Could Not Close", f"Failed to close {name}.exe:\n{exc}")
+
     def _activate_power_plan(self):
-        ok, msg = set_high_performance_power_plan()
-        self.power_status_lbl.config(text=msg, fg=GREEN if ok else AMBER)
+        ok, prev_guid, msg = activate_high_performance_plan()
+        if prev_guid:
+            self.prev_power_guid = prev_guid
+        self.boost_active = ok
+        self.power_status_lbl.config(text=f"Boost Session: {msg}", fg=GREEN if ok else AMBER)
+
+    def _restore_power_plan(self):
+        if not self.prev_power_guid:
+            self.power_status_lbl.config(text="Boost Session: No saved previous power plan to restore.", fg=AMBER)
+            return
+        ok, msg = set_power_plan_guid(self.prev_power_guid)
+        if ok:
+            self.boost_active = False
+        self.power_status_lbl.config(text=f"Boost Session: {msg}", fg=GREEN if ok else AMBER)
 
     def _copy_summary(self):
         rec = self.last_rec
