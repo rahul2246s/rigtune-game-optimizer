@@ -16,6 +16,7 @@
   - Persistent `%APPDATA%\RigTune\config.json` (favorites with `★`, saved rig, last game/mode/resolution)
   - Custom multi-size `assets/rigtune.ico` app icon bundled into `RigTune.exe`
   - Automatic **GitHub Releases** publishing on `v*` tags
-- [ ] **Phase 4: Safety & Community Sharing**
-  - Add custom games via UI
-  - One-click rollback history viewer
+- [x] **Phase 4: Safety & Community Sharing**
+  - **Add Custom Game** dialog (`+ Custom`) saved persistently in `%APPDATA%\RigTune\config.json`
+  - **Backup & Rollback History** viewer (`History`) with one-click restore of any historical snapshot
+  - Published **`v1.0.0`** GitHub Release with downloadable `RigTune.exe`
