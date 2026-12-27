@@ -179,6 +179,16 @@
     "dlss": true,
     "fsr": true
   },
+  "spiderman_mm": {
+    "name": "Marvel's Spider-Man: Miles Morales",
+    "genre": "Action Adventure",
+    "base_fps": 58,
+    "vram": 4.2,
+    "ram": 16,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": true
+  },
   "godofwar": {
     "name": "God of War",
     "genre": "Action Adventure",
