@@ -32,7 +32,9 @@ from optimizer import (
     apply_auto_optimization,
     find_game_config_path,
     get_latest_backup,
+    list_backups,
     load_user_config,
+    restore_backup_by_path,
     restore_latest_backup,
     save_user_config,
     scan_all_installed_games,
@@ -196,6 +198,9 @@ class RigTuneApp(tk.Tk):
         self.specs = dict(self.detected_specs)
         self.installed_games = scan_all_installed_games()
         self.user_cfg = load_user_config()
+        for ck, cv in self.user_cfg.get("custom_games", {}).items():
+            if isinstance(cv, dict) and "name" in cv:
+                GAMES[ck] = cv
         self.calibration_factor = float(self.user_cfg.get("fps_calibration", 1.0))
         self.favorites = set(self.user_cfg.get("favorites", []))
         self.prev_power_guid = None
@@ -367,6 +372,7 @@ class RigTuneApp(tk.Tk):
         lhdr.pack(fill="x", padx=10, pady=(10, 4))
         tk.Label(lhdr, text=f"Games ({len(GAMES)})", bg=CARD, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Button(lhdr, text="Scan", style="Ghost.TButton", command=self._rescan_games).pack(side="right")
+        ttk.Button(lhdr, text="+ Custom", style="Ghost.TButton", command=self._open_add_custom_game_dialog).pack(side="right", padx=(0, 4))
 
         search_entry = tk.Entry(
             left, textvariable=self.search_var, bg=CARD_ALT, fg=FG, insertbackground=FG,
@@ -433,6 +439,7 @@ class RigTuneApp(tk.Tk):
 
         ttk.Button(ac_top, text="⚡ Auto-Apply Config", style="Accent.TButton", command=self._auto_apply_config).pack(side="left")
         ttk.Button(ac_top, text="↩ Restore Backup", style="Ghost.TButton", command=self._restore_backup).pack(side="left", padx=(6, 0))
+        ttk.Button(ac_top, text="History", style="Ghost.TButton", command=self._open_backup_history_dialog).pack(side="left", padx=(6, 0))
         ttk.Button(ac_top, text="Link .exe", style="Ghost.TButton", command=self._link_game_exe).pack(side="left", padx=(6, 0))
         ttk.Button(ac_top, text="▶ Launch & Boost", style="Success.TButton", command=self._launch_and_boost).pack(side="right")
 
@@ -774,6 +781,124 @@ class RigTuneApp(tk.Tk):
             messagebox.showinfo("Backup Restored", msg)
         else:
             messagebox.showinfo("No Backup", msg)
+
+    def _open_add_custom_game_dialog(self):
+        dlg = tk.Toplevel(self)
+        dlg.title("Add Custom Game")
+        dlg.geometry("420x340")
+        dlg.configure(bg=CARD)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Label(dlg, text="Add a Custom Game", bg=CARD, fg=FG, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=16, pady=(14, 2))
+        tk.Label(dlg, text="Saved locally in %APPDATA%\\RigTune\\config.json", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", padx=16, pady=(0, 10))
+
+        form = tk.Frame(dlg, bg=CARD)
+        form.pack(fill="x", padx=16)
+
+        fields = [
+            ("Game Name:", "My New Game"),
+            ("Genre:", "Action / Indie"),
+            ("Est. Base FPS (1080p RTX 2050):", "60"),
+            ("Est. VRAM Usage (GB):", "3.5"),
+            ("Recommended RAM (GB):", "12"),
+        ]
+        vars_ = []
+        for r, (lbl, default) in enumerate(fields):
+            tk.Label(form, text=lbl, bg=CARD, fg=MUTED, font=("Segoe UI", 9)).grid(row=r, column=0, sticky="w", pady=5)
+            v = tk.StringVar(value=default)
+            tk.Entry(form, textvariable=v, bg=CARD_ALT, fg=FG, insertbackground=FG, relief="flat", highlightbackground=BORDER, highlightthickness=1, width=20).grid(row=r, column=1, sticky="w", padx=(10, 0), pady=5, ipady=2)
+            vars_.append(v)
+
+        dlss_v = tk.BooleanVar(value=False)
+        fsr_v = tk.BooleanVar(value=True)
+        chk_row = tk.Frame(dlg, bg=CARD)
+        chk_row.pack(fill="x", padx=16, pady=(8, 12))
+        ttk.Checkbutton(chk_row, text="Supports DLSS", variable=dlss_v, style="CardCheck.TCheckbutton").pack(side="left", padx=(0, 12))
+        ttk.Checkbutton(chk_row, text="Supports FSR", variable=fsr_v, style="CardCheck.TCheckbutton").pack(side="left")
+
+        def _save():
+            name = vars_[0].get().strip()
+            genre = vars_[1].get().strip() or "Custom"
+            if not name:
+                messagebox.showwarning("Missing Name", "Please enter a game name.", parent=dlg)
+                return
+            try:
+                base_fps = max(15, min(300, int(float(vars_[2].get()))))
+                vram = max(1.0, min(24.0, float(vars_[3].get())))
+                ram = max(4, min(64, int(float(vars_[4].get()))))
+            except ValueError:
+                messagebox.showwarning("Invalid Number", "FPS, VRAM, and RAM must be numeric.", parent=dlg)
+                return
+
+            key = "custom_" + "".join(ch for ch in name.lower() if ch.isalnum())[:24]
+            entry = {
+                "name": name,
+                "genre": genre,
+                "base_fps": base_fps,
+                "vram": vram,
+                "ram": ram,
+                "cpu_w": 0.40,
+                "dlss": bool(dlss_v.get()),
+                "fsr": bool(fsr_v.get()),
+            }
+            GAMES[key] = entry
+            self.user_cfg.setdefault("custom_games", {})[key] = entry
+            save_user_config(self.user_cfg)
+            self.game_var.set(key)
+            self._populate_game_list()
+            self.refresh_recommendation()
+            dlg.destroy()
+
+        btns = tk.Frame(dlg, bg=CARD)
+        btns.pack(fill="x", padx=16, pady=(4, 14))
+        ttk.Button(btns, text="Save Game", style="Accent.TButton", command=_save).pack(side="right")
+        ttk.Button(btns, text="Cancel", style="Ghost.TButton", command=dlg.destroy).pack(side="right", padx=(0, 8))
+
+    def _open_backup_history_dialog(self):
+        game_key = self.game_var.get()
+        game_name = GAMES[game_key]["name"]
+        items = list_backups(game_key)
+
+        dlg = tk.Toplevel(self)
+        dlg.title(f"Backup History — {game_name}")
+        dlg.geometry("560x360")
+        dlg.configure(bg=CARD)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Label(dlg, text=f"Rollback History: {game_name}", bg=CARD, fg=FG, font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(12, 2))
+        tk.Label(dlg, text=f"Select any snapshot below to restore it safely. ({len(items)} backup(s) found)", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(0, 8))
+
+        tv = ttk.Treeview(dlg, columns=("ts", "file", "size"), show="headings", selectmode="browse")
+        tv.heading("ts", text="Timestamp")
+        tv.heading("file", text="Config File")
+        tv.heading("size", text="Size")
+        tv.column("ts", width=160, anchor="w")
+        tv.column("file", width=260, anchor="w")
+        tv.column("size", width=90, anchor="e")
+        tv.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+
+        path_map = {}
+        for it in items:
+            iid = tv.insert("", "end", values=(it["timestamp"], it["filename"], f"{it['size_kb']} KB"))
+            path_map[iid] = it["backup_path"]
+
+        def _restore_sel():
+            sel = tv.selection()
+            if not sel:
+                messagebox.showinfo("Select Backup", "Click a backup row first.", parent=dlg)
+                return
+            ok, msg = restore_backup_by_path(game_key, path_map[sel[0]])
+            self.auto_status_lbl.config(text=("✓ " if ok else "✗ ") + msg.splitlines()[0], fg=GREEN if ok else RED)
+            messagebox.showinfo("Restore Result", msg, parent=dlg)
+            if ok:
+                dlg.destroy()
+
+        btns = tk.Frame(dlg, bg=CARD)
+        btns.pack(fill="x", padx=14, pady=(0, 12))
+        ttk.Button(btns, text="↩ Restore Selected", style="Accent.TButton", command=_restore_sel).pack(side="right")
+        ttk.Button(btns, text="Close", style="Ghost.TButton", command=dlg.destroy).pack(side="right", padx=(0, 8))
 
     def _link_game_exe(self):
         game_key = self.game_var.get()
