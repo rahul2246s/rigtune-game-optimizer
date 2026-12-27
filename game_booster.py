@@ -13,6 +13,10 @@ import platform
 import shutil
 import subprocess
 import sys
+import urllib.request
+from pathlib import Path
+
+GAMES_DB_URL = "https://raw.githubusercontent.com/rahul2246s/rigtune-game-optimizer/main/data/games.json"
 
 
 # Heuristic GPU database: (keyword_lowercase, score_vs_rtx2050, default_vram_gb, dlss)
@@ -118,6 +122,66 @@ GAMES = {
     "rust": {"name": "Rust", "genre": "Survival", "base_fps": 70, "vram": 3.7, "ram": 16, "cpu_w": 0.60, "dlss": True, "fsr": False},
     "ark_sa": {"name": "ARK: Survival Ascended", "genre": "Survival", "base_fps": 32, "vram": 5.8, "ram": 16, "cpu_w": 0.40, "dlss": True, "fsr": True},
 }
+
+
+def get_resource_path(rel_path):
+    """Resolves bundled resource paths cleanly in both dev and PyInstaller builds."""
+    base = getattr(sys, "_MEIPASS", str(Path(__file__).resolve().parent))
+    return Path(base) / rel_path
+
+
+def get_user_games_db_path():
+    if platform.system() == "Windows":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    p = Path(base) / "RigTune" / "games.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _is_valid_games_dict(data):
+    if not isinstance(data, dict) or len(data) < 5:
+        return False
+    required = {"name", "base_fps", "vram", "ram", "cpu_w", "dlss", "fsr"}
+    return all(isinstance(v, dict) and required.issubset(v.keys()) for v in data.values())
+
+
+def load_games_database():
+    """Loads user-synced games.json -> bundled data/games.json -> built-in fallback."""
+    for candidate in (get_user_games_db_path(), get_resource_path("data/games.json")):
+        if candidate.exists():
+            try:
+                loaded = json.loads(candidate.read_text(encoding="utf-8"))
+                if _is_valid_games_dict(loaded):
+                    GAMES.clear()
+                    GAMES.update(loaded)
+                    return str(candidate), len(GAMES)
+            except Exception:
+                continue
+    return "built-in", len(GAMES)
+
+
+def sync_games_from_github(url=GAMES_DB_URL, timeout=8):
+    """Downloads latest data/games.json from GitHub and saves it locally."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "RigTune-Desktop"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+        data = json.loads(raw)
+        if not _is_valid_games_dict(data):
+            return False, "Downloaded JSON did not match expected games schema.", len(GAMES)
+        dst = get_user_games_db_path()
+        dst.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        GAMES.clear()
+        GAMES.update(data)
+        return True, f"Synced {len(GAMES)} games from GitHub!", len(GAMES)
+    except Exception as exc:
+        return False, f"Could not sync games DB: {exc}", len(GAMES)
+
+
+# Auto-load external JSON DB on import when available
+load_games_database()
 
 
 def run_cmd(cmd):
