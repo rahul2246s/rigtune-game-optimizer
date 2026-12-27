@@ -14,7 +14,7 @@ echo [1/2] Installing/updating PyInstaller...
 python -m pip install --upgrade pyinstaller
 
 echo [2/2] Compiling RigTune.exe (single-file, windowed)...
-python -m PyInstaller --onefile --windowed --clean --name RigTune --hidden-import game_booster rigtune_app.py
+python -m PyInstaller --onefile --windowed --clean --name RigTune --hidden-import game_booster --hidden-import optimizer rigtune_app.py
 
 if exist "dist\RigTune.exe" (
     echo.
