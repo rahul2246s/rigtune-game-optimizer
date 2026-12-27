@@ -97,6 +97,7 @@ GAMES = {
     "rdr2": {"name": "Red Dead Redemption 2", "genre": "Open World", "base_fps": 52, "vram": 3.9, "ram": 12, "cpu_w": 0.30, "dlss": True, "fsr": True},
     "cyberpunk": {"name": "Cyberpunk 2077", "genre": "AAA Open World", "base_fps": 44, "vram": 4.5, "ram": 16, "cpu_w": 0.40, "dlss": True, "fsr": True},
     "spiderman": {"name": "Marvel's Spider-Man Remastered", "genre": "Action Adventure", "base_fps": 62, "vram": 4.1, "ram": 16, "cpu_w": 0.45, "dlss": True, "fsr": True},
+    "spiderman_mm": {"name": "Marvel's Spider-Man: Miles Morales", "genre": "Action Adventure", "base_fps": 58, "vram": 4.2, "ram": 16, "cpu_w": 0.45, "dlss": True, "fsr": True},
     "godofwar": {"name": "God of War", "genre": "Action Adventure", "base_fps": 58, "vram": 3.9, "ram": 12, "cpu_w": 0.30, "dlss": True, "fsr": True},
     "ghostoftsushima": {"name": "Ghost of Tsushima", "genre": "Open World", "base_fps": 55, "vram": 4.3, "ram": 16, "cpu_w": 0.30, "dlss": True, "fsr": True},
     "tlou1": {"name": "The Last of Us Part I", "genre": "Story Action", "base_fps": 40, "vram": 5.2, "ram": 16, "cpu_w": 0.40, "dlss": True, "fsr": True},
