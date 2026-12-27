@@ -212,9 +212,20 @@ def match_cpu(cpu_name):
     return 90
 
 
-def recommend(specs, game_key, mode="balanced", res="1080p"):
+def detect_dlss_generation(gpu_name):
+    """Returns 'dlss3' (RTX 40/50 Frame Gen), 'dlss2' (RTX 20/30 Super Res), or 'none'."""
+    low = (gpu_name or "").lower()
+    if any(k in low for k in ("rtx 40", "rtx 50")):
+        return "dlss3"
+    if any(k in low for k in ("rtx 20", "rtx 30")):
+        return "dlss2"
+    return "none"
+
+
+def recommend(specs, game_key, mode="balanced", res="1080p", calibration_factor=1.0):
     game = GAMES[game_key]
     gpu_score, vram_gb, has_dlss = match_gpu(specs["gpu"], specs["vram_gb"])
+    dlss_gen = detect_dlss_generation(specs["gpu"])
     cpu_score = match_cpu(specs.get("cpu", ""))
     gpu_ratio = gpu_score / 42.0
     cpu_ratio = cpu_score / 92.0
@@ -229,6 +240,7 @@ def recommend(specs, game_key, mode="balanced", res="1080p"):
 
     upscale = "Native"
     up_boost = 1.0
+    upscale_note = "Native resolution — crispest image."
     if game["dlss"] and has_dlss:
         if mode == "competitive" or raw_fps < 48:
             upscale, up_boost = "DLSS Performance", 1.32
@@ -236,18 +248,31 @@ def recommend(specs, game_key, mode="balanced", res="1080p"):
             upscale, up_boost = "DLSS Balanced", 1.20
         else:
             upscale, up_boost = "DLSS Quality", 1.12
+
+        if dlss_gen == "dlss3":
+            upscale_note = "RTX 40-series: supports DLSS 3 Frame Generation for extra smoothness."
+            if raw_fps < 65:
+                upscale = f"{upscale} + Frame Gen"
+                up_boost *= 1.28
+        else:
+            upscale_note = "RTX 20/30-series: DLSS Super Resolution only (no DLSS Frame Gen; try FSR 3 FG if supported)."
     elif game["fsr"]:
         if mode == "competitive" or raw_fps < 55:
             upscale, up_boost = "FSR Balanced / Performance", 1.22
+            upscale_note = "Best FPS lift without DLSS hardware."
         else:
             upscale, up_boost = "FSR Quality", 1.10
+            upscale_note = "Gentle FPS lift with clean sharpening."
 
     est_vram = max(1.2, round(game["vram"] + res_vram + mode_vram, 1))
     vram_pct = round((est_vram / max(vram_gb, 1.0)) * 100)
     vram_pen = 0.78 if vram_pct > 105 else (0.9 if vram_pct > 95 else 1.0)
+    ram_pct = round((game["ram"] / max(float(specs["ram_gb"]), 1.0)) * 100)
     ram_pen = 0.85 if specs["ram_gb"] < game["ram"] else 1.0
 
-    mid = max(18, round(raw_fps * up_boost * vram_pen * ram_pen))
+    # Clamp calibration safely to prevent crazy numbers
+    cal = max(0.5, min(2.0, float(calibration_factor or 1.0)))
+    mid = max(18, round(raw_fps * up_boost * vram_pen * ram_pen * cal))
     low = max(12, round(mid * 0.84))
     high = round(mid * 1.12)
 
@@ -262,13 +287,58 @@ def recommend(specs, game_key, mode="balanced", res="1080p"):
     volumetrics = ["Off / Low", "Low", "Medium / High" if gpu_score >= 100 else "Medium"][tier]
     rt = "Medium" if (gpu_score >= 150 and tier == 2) else "Off"
 
+    # Relative GPU vs CPU pressure (0–100 scale)
+    raw_gpu_load = (1.0 / max(gpu_ratio, 0.25)) * (1.0 - game["cpu_w"]) * (1.0 / max(res_mult, 0.35)) * mode_mult
+    raw_cpu_load = (1.0 / max(cpu_ratio, 0.25)) * game["cpu_w"] * 1.15
+    gpu_pct = min(100, max(20, round(62 + (raw_gpu_load - raw_cpu_load) * 28)))
+    cpu_pct = min(100, max(20, round(52 + (raw_cpu_load - raw_gpu_load) * 26)))
+    if not specs["on_ac"]:
+        gpu_pct = min(100, gpu_pct + 20)
+
+    if not specs["on_ac"]:
+        primary = "Battery Power Limit"
+        lower_first = "Plug in AC charger immediately (GPU clocks drop 40–60% on battery)."
+    elif vram_pct >= 95:
+        primary = f"VRAM Limit ({vram_gb} GB)"
+        lower_first = f"Lower Textures to {textures} & close browser hardware acceleration."
+    elif ram_pct >= 95:
+        primary = f"RAM Limit ({specs['ram_gb']} GB)"
+        lower_first = "Close Chrome/Discord/background apps before launching."
+    elif cpu_pct > gpu_pct + 12:
+        primary = "CPU-Bound"
+        lower_first = "Lower Crowd Density, Draw Distance / LOD, and Physics."
+    else:
+        primary = "GPU-Bound (Normal)"
+        lower_first = "Lower Volumetric Fog, Shadows, or bump Upscaling to Performance."
+
+    is_nvidia = "nvidia" in specs["gpu"].lower() or "rtx" in specs["gpu"].lower() or "gtx" in specs["gpu"].lower()
+    driver_tweaks = [
+        f"Power Mgmt: Prefer maximum performance ({'NVIDIA Control Panel' if is_nvidia else 'AMD Adrenalin'})",
+        f"Low Latency: {'NVIDIA Reflex On + Boost' if is_nvidia and mode == 'competitive' else ('NVIDIA Reflex On' if is_nvidia else 'AMD Anti-Lag On')}",
+        "Shader Cache: 10 GB+ (reduces stutter in open-world games)" if is_nvidia else "Shader Cache: Reset only after major driver updates",
+        f"Frame Cap: {'Cap at 141 FPS (144Hz G-Sync/FreeSync)' if mode == 'competitive' else ('Lock 60 FPS for cooler temps' if mid >= 60 else 'Cap at 45 FPS / enable VRR')}",
+    ]
+
     return {
         "game": game["name"],
         "genre": game["genre"],
         "mode": mode,
         "resolution": res,
         "estimated_fps": f"{low}-{high} FPS",
+        "estimated_mid_fps": mid,
+        "calibration_factor": round(cal, 2),
         "estimated_vram": f"{est_vram} / {vram_gb} GB ({vram_pct}%)",
+        "dlss_generation": dlss_gen,
+        "upscale_note": upscale_note,
+        "bottleneck": {
+            "primary": primary,
+            "gpu_pct": gpu_pct,
+            "cpu_pct": cpu_pct,
+            "vram_pct": min(100, vram_pct),
+            "ram_pct": min(100, ram_pct),
+            "lower_first": lower_first,
+        },
+        "driver_tweaks": driver_tweaks,
         "settings": {
             "Textures": textures,
             "Upscaling": upscale,
