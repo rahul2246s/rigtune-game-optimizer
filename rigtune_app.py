@@ -17,7 +17,15 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from game_booster import GAMES, detect_specs, match_cpu, match_gpu, recommend
+from game_booster import (
+    GAMES,
+    detect_specs,
+    get_resource_path,
+    match_cpu,
+    match_gpu,
+    recommend,
+    sync_games_from_github,
+)
 from optimizer import (
     SUPPORTED_AUTO_CONFIG,
     activate_high_performance_plan,
@@ -168,6 +176,12 @@ class RigTuneApp(tk.Tk):
         self.geometry("1080x740")
         self.minsize(880, 620)
         self.configure(bg=BG)
+        ico_path = get_resource_path("assets/rigtune.ico")
+        if ico_path.exists():
+            try:
+                self.iconbitmap(default=str(ico_path))
+            except Exception:
+                pass
 
         self.detected_specs = detect_specs()
         if demo_tuf:
@@ -183,23 +197,43 @@ class RigTuneApp(tk.Tk):
         self.installed_games = scan_all_installed_games()
         self.user_cfg = load_user_config()
         self.calibration_factor = float(self.user_cfg.get("fps_calibration", 1.0))
+        self.favorites = set(self.user_cfg.get("favorites", []))
         self.prev_power_guid = None
         self.boost_active = False
         self.telemetry_running = False
         self.telemetry_job = None
 
-        self.game_var = tk.StringVar(value="cyberpunk")
+        saved_game = self.user_cfg.get("last_game", "cyberpunk")
+        if saved_game not in GAMES:
+            saved_game = next(iter(GAMES.keys()), "cyberpunk")
+        saved_mode = self.user_cfg.get("last_mode", "balanced")
+        saved_res = self.user_cfg.get("last_res", "1080p")
+
+        self.game_var = tk.StringVar(value=saved_game)
         self.search_var = tk.StringVar(value="")
         self.installed_only_var = tk.BooleanVar(value=False)
-        self.mode_var = tk.StringVar(value="balanced")
-        self.res_var = tk.StringVar(value="1080p")
+        self.favorites_only_var = tk.BooleanVar(value=False)
+        self.mode_var = tk.StringVar(value=saved_mode if saved_mode in ("competitive", "balanced", "quality") else "balanced")
+        self.res_var = tk.StringVar(value=saved_res if saved_res in ("720p", "900p", "1080p", "1440p", "4k") else "1080p")
         self.ac_var = tk.BooleanVar(value=bool(self.specs.get("on_ac", True)))
         self.cal_fps_var = tk.StringVar(value="")
 
-        self.model_preset_var = tk.StringVar(value="Auto-detected (This PC)")
-        self.cpu_override_var = tk.StringVar(value="Auto-detected")
-        self.gpu_override_var = tk.StringVar(value="Auto-detected")
-        self.ram_override_var = tk.StringVar(value=f"{int(self.specs.get('ram_gb', 16))} GB")
+        saved_rig = self.user_cfg.get("saved_rig", {})
+        self.model_preset_var = tk.StringVar(value=saved_rig.get("model_preset", "Auto-detected (This PC)"))
+        self.cpu_override_var = tk.StringVar(value=saved_rig.get("cpu_override", "Auto-detected"))
+        self.gpu_override_var = tk.StringVar(value=saved_rig.get("gpu_override", "Auto-detected"))
+        self.ram_override_var = tk.StringVar(value=saved_rig.get("ram_override", f"{int(self.specs.get('ram_gb', 16))} GB"))
+        if saved_rig.get("cpu_override", "Auto-detected") != "Auto-detected" or saved_rig.get("gpu_override", "Auto-detected") != "Auto-detected":
+            for label, cname in CPU_CHOICES:
+                if label == self.cpu_override_var.get() and cname is not None:
+                    self.specs["cpu"] = cname
+            for label, gname, gvram in GPU_CHOICES:
+                if label == self.gpu_override_var.get() and gname is not None:
+                    self.specs["gpu"] = gname
+                    self.specs["vram_gb"] = gvram
+            r_sel = self.ram_override_var.get().replace(" GB", "").strip()
+            if r_sel.isdigit():
+                self.specs["ram_gb"] = int(r_sel)
 
         self.check_vars = {cid: tk.BooleanVar(value=False) for cid, _, _ in CHECKLIST_ITEMS}
         self.filtered_game_keys = []
@@ -271,6 +305,7 @@ class RigTuneApp(tk.Tk):
         )
         self.ac_btn.pack(side="left", padx=(0, 8))
 
+        ttk.Button(right, text="Sync DB", style="Ghost.TButton", command=self._sync_games_db).pack(side="left", padx=(0, 6))
         ttk.Button(right, text="Re-scan PC", style="Ghost.TButton", command=self._rescan_hardware).pack(side="left")
 
     def _build_tabs(self):
@@ -343,9 +378,13 @@ class RigTuneApp(tk.Tk):
         filter_row = tk.Frame(left, bg=CARD)
         filter_row.pack(fill="x", padx=10, pady=(0, 4))
         ttk.Checkbutton(
-            filter_row, text="Installed only", variable=self.installed_only_var,
+            filter_row, text="Installed", variable=self.installed_only_var,
             style="CardCheck.TCheckbutton", command=self._populate_game_list
         ).pack(side="left")
+        ttk.Checkbutton(
+            filter_row, text="★ Favs", variable=self.favorites_only_var,
+            style="CardCheck.TCheckbutton", command=self._populate_game_list
+        ).pack(side="left", padx=(6, 0))
         self.match_count_lbl = tk.Label(filter_row, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8))
         self.match_count_lbl.pack(side="right")
 
@@ -445,6 +484,8 @@ class RigTuneApp(tk.Tk):
         self.tbl_title_lbl.pack(side="left")
         ttk.Button(tbl_hdr, text="Export .ps1", style="Ghost.TButton", command=self._export_ps1).pack(side="right")
         ttk.Button(tbl_hdr, text="Copy Summary", style="Ghost.TButton", command=self._copy_summary).pack(side="right", padx=(0, 6))
+        self.fav_btn = ttk.Button(tbl_hdr, text="☆ Favorite", style="Ghost.TButton", command=self._toggle_favorite)
+        self.fav_btn.pack(side="right", padx=(0, 6))
 
         cols = ("setting", "value", "impact")
         self.tree = ttk.Treeview(tbl_card, columns=cols, show="headings", selectmode="browse")
@@ -612,26 +653,70 @@ class RigTuneApp(tk.Tk):
         self.refresh_recommendation()
         messagebox.showinfo("Game Scan Complete", f"Detected {len(self.installed_games)} installed game(s) across Steam, Epic, Riot, and custom links.")
 
+    def _save_preferences(self):
+        self.user_cfg["last_game"] = self.game_var.get()
+        self.user_cfg["last_mode"] = self.mode_var.get()
+        self.user_cfg["last_res"] = self.res_var.get()
+        self.user_cfg["favorites"] = sorted(self.favorites)
+        self.user_cfg["saved_rig"] = {
+            "model_preset": self.model_preset_var.get(),
+            "cpu_override": self.cpu_override_var.get(),
+            "gpu_override": self.gpu_override_var.get(),
+            "ram_override": self.ram_override_var.get(),
+        }
+        save_user_config(self.user_cfg)
+
+    def _toggle_favorite(self):
+        key = self.game_var.get()
+        if key in self.favorites:
+            self.favorites.remove(key)
+        else:
+            self.favorites.add(key)
+        self._save_preferences()
+        self._populate_game_list()
+        self.refresh_recommendation()
+
+    def _sync_games_db(self):
+        ok, msg, count = sync_games_from_github()
+        if ok:
+            self._populate_game_list()
+            self.refresh_recommendation()
+            messagebox.showinfo("Games DB Synced", msg)
+        else:
+            messagebox.showwarning("Sync Failed", msg)
+
     def _populate_game_list(self):
         query = self.search_var.get().strip().lower()
         only_inst = self.installed_only_var.get()
+        only_fav = self.favorites_only_var.get()
         self.game_listbox.delete(0, "end")
         self.filtered_game_keys = []
         current_idx = None
 
-        for key, info in sorted(GAMES.items(), key=lambda kv: (kv[0] not in self.installed_games, kv[1]["name"].lower())):
+        sorted_items = sorted(
+            GAMES.items(),
+            key=lambda kv: (
+                kv[0] not in self.favorites,
+                kv[0] not in self.installed_games,
+                kv[1]["name"].lower(),
+            ),
+        )
+        for key, info in sorted_items:
             is_inst = key in self.installed_games
+            is_fav = key in self.favorites
             if only_inst and not is_inst:
+                continue
+            if only_fav and not is_fav:
                 continue
             haystack = f"{key} {info['name']} {info.get('genre', '')}".lower()
             if not query or query in haystack:
                 self.filtered_game_keys.append(key)
-                badge = "✓ " if is_inst else ""
+                badge = ("★ " if is_fav else "") + ("✓ " if is_inst else "")
                 self.game_listbox.insert("end", f"{badge}{info['name']}  ({info.get('genre', '')})")
                 if key == self.game_var.get():
                     current_idx = len(self.filtered_game_keys) - 1
 
-        self.match_count_lbl.config(text=f"{len(self.filtered_game_keys)}/{len(GAMES)} shown ({len(self.installed_games)} installed)")
+        self.match_count_lbl.config(text=f"{len(self.filtered_game_keys)}/{len(GAMES)}")
         if current_idx is not None:
             self.game_listbox.selection_set(current_idx)
             self.game_listbox.see(current_idx)
@@ -843,6 +928,9 @@ class RigTuneApp(tk.Tk):
         self.last_rec = rec
 
         self.tbl_title_lbl.config(text=f"{rec['game']} ({rec['genre']}) — {rec['mode'].title()} @ {rec['resolution']}")
+        if hasattr(self, "fav_btn"):
+            self.fav_btn.config(text="★ Favorited" if game_key in self.favorites else "☆ Favorite")
+        self._save_preferences()
         self.kpi_fps_val.config(text=rec["estimated_fps"])
         cal_tag = f" • cal {self.calibration_factor:.2f}x" if abs(self.calibration_factor - 1.0) >= 0.02 else ""
         self.kpi_fps_sub.config(text=f"{rec['mode'].title()} @ {rec['resolution']}{cal_tag}")
