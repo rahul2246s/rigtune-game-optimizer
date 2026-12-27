@@ -1,0 +1,382 @@
+{
+  "valorant": {
+    "name": "Valorant",
+    "genre": "Esports FPS",
+    "base_fps": 185,
+    "vram": 2.1,
+    "ram": 8,
+    "cpu_w": 0.7,
+    "dlss": false,
+    "fsr": false
+  },
+  "cs2": {
+    "name": "Counter-Strike 2",
+    "genre": "Esports FPS",
+    "base_fps": 135,
+    "vram": 3.1,
+    "ram": 8,
+    "cpu_w": 0.6,
+    "dlss": false,
+    "fsr": true
+  },
+  "fortnite": {
+    "name": "Fortnite",
+    "genre": "Battle Royale",
+    "base_fps": 110,
+    "vram": 3.2,
+    "ram": 12,
+    "cpu_w": 0.5,
+    "dlss": true,
+    "fsr": true
+  },
+  "apex": {
+    "name": "Apex Legends",
+    "genre": "Battle Royale",
+    "base_fps": 105,
+    "vram": 3.0,
+    "ram": 12,
+    "cpu_w": 0.45,
+    "dlss": false,
+    "fsr": false
+  },
+  "warzone": {
+    "name": "Call of Duty: Warzone",
+    "genre": "Battle Royale",
+    "base_fps": 68,
+    "vram": 4.2,
+    "ram": 16,
+    "cpu_w": 0.55,
+    "dlss": true,
+    "fsr": true
+  },
+  "mw3": {
+    "name": "Call of Duty: Modern Warfare III",
+    "genre": "Shooter",
+    "base_fps": 78,
+    "vram": 4.0,
+    "ram": 16,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": true
+  },
+  "pubg": {
+    "name": "PUBG: Battlegrounds",
+    "genre": "Battle Royale",
+    "base_fps": 96,
+    "vram": 3.3,
+    "ram": 12,
+    "cpu_w": 0.5,
+    "dlss": false,
+    "fsr": false
+  },
+  "r6siege": {
+    "name": "Rainbow Six Siege",
+    "genre": "Tactical FPS",
+    "base_fps": 155,
+    "vram": 2.8,
+    "ram": 8,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": false
+  },
+  "overwatch2": {
+    "name": "Overwatch 2",
+    "genre": "Hero Shooter",
+    "base_fps": 138,
+    "vram": 2.9,
+    "ram": 8,
+    "cpu_w": 0.5,
+    "dlss": true,
+    "fsr": true
+  },
+  "rocketleague": {
+    "name": "Rocket League",
+    "genre": "Sports / Esports",
+    "base_fps": 170,
+    "vram": 2.0,
+    "ram": 8,
+    "cpu_w": 0.45,
+    "dlss": false,
+    "fsr": false
+  },
+  "lol": {
+    "name": "League of Legends",
+    "genre": "MOBA",
+    "base_fps": 210,
+    "vram": 1.6,
+    "ram": 8,
+    "cpu_w": 0.65,
+    "dlss": false,
+    "fsr": false
+  },
+  "dota2": {
+    "name": "Dota 2",
+    "genre": "MOBA",
+    "base_fps": 145,
+    "vram": 2.4,
+    "ram": 8,
+    "cpu_w": 0.6,
+    "dlss": false,
+    "fsr": true
+  },
+  "marvelrivals": {
+    "name": "Marvel Rivals",
+    "genre": "Hero Shooter",
+    "base_fps": 74,
+    "vram": 4.3,
+    "ram": 16,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": true
+  },
+  "helldivers2": {
+    "name": "Helldivers 2",
+    "genre": "Co-op Shooter",
+    "base_fps": 56,
+    "vram": 4.2,
+    "ram": 16,
+    "cpu_w": 0.5,
+    "dlss": false,
+    "fsr": true
+  },
+  "gtav": {
+    "name": "GTA V",
+    "genre": "Open World",
+    "base_fps": 92,
+    "vram": 2.9,
+    "ram": 8,
+    "cpu_w": 0.4,
+    "dlss": false,
+    "fsr": false
+  },
+  "rdr2": {
+    "name": "Red Dead Redemption 2",
+    "genre": "Open World",
+    "base_fps": 52,
+    "vram": 3.9,
+    "ram": 12,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "cyberpunk": {
+    "name": "Cyberpunk 2077",
+    "genre": "AAA Open World",
+    "base_fps": 44,
+    "vram": 4.5,
+    "ram": 16,
+    "cpu_w": 0.4,
+    "dlss": true,
+    "fsr": true
+  },
+  "spiderman": {
+    "name": "Marvel's Spider-Man Remastered",
+    "genre": "Action Adventure",
+    "base_fps": 62,
+    "vram": 4.1,
+    "ram": 16,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": true
+  },
+  "godofwar": {
+    "name": "God of War",
+    "genre": "Action Adventure",
+    "base_fps": 58,
+    "vram": 3.9,
+    "ram": 12,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "ghostoftsushima": {
+    "name": "Ghost of Tsushima",
+    "genre": "Open World",
+    "base_fps": 55,
+    "vram": 4.3,
+    "ram": 16,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "tlou1": {
+    "name": "The Last of Us Part I",
+    "genre": "Story Action",
+    "base_fps": 40,
+    "vram": 5.2,
+    "ram": 16,
+    "cpu_w": 0.4,
+    "dlss": true,
+    "fsr": true
+  },
+  "horizonzd": {
+    "name": "Horizon Zero Dawn",
+    "genre": "Open World",
+    "base_fps": 60,
+    "vram": 3.9,
+    "ram": 12,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "acmirage": {
+    "name": "Assassin's Creed Mirage",
+    "genre": "Action Stealth",
+    "base_fps": 56,
+    "vram": 4.1,
+    "ram": 12,
+    "cpu_w": 0.35,
+    "dlss": true,
+    "fsr": true
+  },
+  "far_cry6": {
+    "name": "Far Cry 6",
+    "genre": "Open World FPS",
+    "base_fps": 64,
+    "vram": 4.2,
+    "ram": 12,
+    "cpu_w": 0.4,
+    "dlss": false,
+    "fsr": true
+  },
+  "eldenring": {
+    "name": "Elden Ring",
+    "genre": "Action RPG",
+    "base_fps": 58,
+    "vram": 3.6,
+    "ram": 12,
+    "cpu_w": 0.35,
+    "dlss": false,
+    "fsr": false
+  },
+  "witcher3": {
+    "name": "The Witcher 3 (Next-Gen)",
+    "genre": "RPG",
+    "base_fps": 54,
+    "vram": 3.9,
+    "ram": 12,
+    "cpu_w": 0.35,
+    "dlss": true,
+    "fsr": true
+  },
+  "hogwarts": {
+    "name": "Hogwarts Legacy",
+    "genre": "AAA RPG",
+    "base_fps": 42,
+    "vram": 4.9,
+    "ram": 16,
+    "cpu_w": 0.4,
+    "dlss": true,
+    "fsr": true
+  },
+  "baldursgate3": {
+    "name": "Baldur's Gate 3",
+    "genre": "CRPG",
+    "base_fps": 66,
+    "vram": 3.8,
+    "ram": 16,
+    "cpu_w": 0.5,
+    "dlss": true,
+    "fsr": true
+  },
+  "starfield": {
+    "name": "Starfield",
+    "genre": "Sci-Fi RPG",
+    "base_fps": 38,
+    "vram": 4.8,
+    "ram": 16,
+    "cpu_w": 0.45,
+    "dlss": true,
+    "fsr": true
+  },
+  "blackmyth": {
+    "name": "Black Myth: Wukong",
+    "genre": "Action RPG",
+    "base_fps": 39,
+    "vram": 5.0,
+    "ram": 16,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "genshin": {
+    "name": "Genshin Impact",
+    "genre": "Action RPG",
+    "base_fps": 60,
+    "vram": 2.4,
+    "ram": 8,
+    "cpu_w": 0.35,
+    "dlss": false,
+    "fsr": false
+  },
+  "fh5": {
+    "name": "Forza Horizon 5",
+    "genre": "Racing",
+    "base_fps": 72,
+    "vram": 3.8,
+    "ram": 12,
+    "cpu_w": 0.3,
+    "dlss": true,
+    "fsr": true
+  },
+  "f124": {
+    "name": "F1 24",
+    "genre": "Racing Sim",
+    "base_fps": 82,
+    "vram": 3.6,
+    "ram": 12,
+    "cpu_w": 0.35,
+    "dlss": true,
+    "fsr": true
+  },
+  "eafc25": {
+    "name": "EA Sports FC 25",
+    "genre": "Sports",
+    "base_fps": 90,
+    "vram": 3.0,
+    "ram": 8,
+    "cpu_w": 0.35,
+    "dlss": false,
+    "fsr": false
+  },
+  "minecraft": {
+    "name": "Minecraft (Shaders)",
+    "genre": "Sandbox",
+    "base_fps": 88,
+    "vram": 2.8,
+    "ram": 8,
+    "cpu_w": 0.55,
+    "dlss": false,
+    "fsr": false
+  },
+  "palworld": {
+    "name": "Palworld",
+    "genre": "Survival",
+    "base_fps": 60,
+    "vram": 3.9,
+    "ram": 16,
+    "cpu_w": 0.4,
+    "dlss": true,
+    "fsr": true
+  },
+  "rust": {
+    "name": "Rust",
+    "genre": "Survival",
+    "base_fps": 70,
+    "vram": 3.7,
+    "ram": 16,
+    "cpu_w": 0.6,
+    "dlss": true,
+    "fsr": false
+  },
+  "ark_sa": {
+    "name": "ARK: Survival Ascended",
+    "genre": "Survival",
+    "base_fps": 32,
+    "vram": 5.8,
+    "ram": 16,
+    "cpu_w": 0.4,
+    "dlss": true,
+    "fsr": true
+  }
+}
